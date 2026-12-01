@@ -1,0 +1,18 @@
+---
+fixes:
+  - |
+    A user whose OpenID Connect login came through Tuakiri and who chose
+    to link an existing account was sent to the AAF discovery service,
+    where their institution is not listed. The link page is now offered
+    as ``/login/link/<federation>/``, where the federation is the alias
+    in the ``federation`` claim (for example ``/login/link/tuakiri/``),
+    so the web server can start the Shibboleth login at the discovery
+    service of the federation the user just logged in with.
+upgrade:
+  - |
+    To send Tuakiri users to the Tuakiri discovery service when they link
+    an existing account, configure the web server to use the matching
+    Shibboleth session initiator for the federation's link path, for
+    example ``ShibRequestSetting requireSessionWith DS-Tuakiri`` in
+    ``<Location /login/link/tuakiri>``. Paths without such a setting keep
+    using the default session initiator.

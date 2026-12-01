@@ -35,7 +35,11 @@ existing account to attach it to:
    eppn_autolink_max_age_days`). Email never links accounts;
 2. otherwise the user chooses between linking an existing account, by
    signing in once through Shibboleth at `/login/link/` and confirming both
-   identities, and creating a new account.
+   identities, and creating a new account. The link page is offered as
+   `/login/link/<federation>/`, where the federation is the alias in the
+   `federation` claim (for example `/login/link/tuakiri/`), so the web
+   server can start the Shibboleth login at that federation's discovery
+   service.
 
 `manuka-manage oidc-migration-report` shows which active users still need
 to link before the Shibboleth login is switched off.

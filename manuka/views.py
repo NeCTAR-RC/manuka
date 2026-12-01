@@ -86,6 +86,8 @@ OIDC_SESSION_KEYS = (
 # Authlib keeps the state, nonce and PKCE verifier of each started
 # login under keys with this prefix.
 AUTHLIB_STATE_PREFIX = f"_state_{oidc.CLIENT_NAME}_"
+# A Keycloak identity provider alias, which is safe as a URL path segment.
+FEDERATION_ALIAS_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,62}")
 
 
 class AttrMap:
@@ -568,9 +570,25 @@ def _render_choose_link(attrs):
         "title": "Welcome to the Nectar Research Cloud",
         "attrs": attrs,
         "email_known": existing is not None,
-        "link_url": flask.url_for("login.link", **_return_path_args()),
+        "link_url": _link_url(attrs),
     }
     return flask.render_template("choose_link.html", **data)
+
+
+def _link_url(attrs):
+    """The Shibboleth protected page that links the login in progress.
+
+    The federation that brokered the OpenID Connect login is part of the
+    path so the web server can start the Shibboleth login at that
+    federation's discovery service, and the user finds the institution
+    they just logged in with.
+    """
+    federation = attrs.get("federation") or ""
+    if FEDERATION_ALIAS_RE.fullmatch(federation):
+        return flask.url_for(
+            "login.link", federation=federation, **_return_path_args()
+        )
+    return flask.url_for("login.link", **_return_path_args())
 
 
 def _pending_oidc(oidc_attrs):
@@ -608,13 +626,18 @@ def _notify_link(user, external_id, method):
 
 
 @login_bp.route("/link/", methods=("GET", "POST"))
-def link():
+@login_bp.route("/link/<federation>/", methods=("GET", "POST"))
+def link(federation=None):
     """Connect the OpenID Connect login in progress to an existing account.
 
     Apache only serves this path with a Shibboleth session, so the SAML
     attributes in the environ prove the user controls the account they
     are linking to. GET shows both identities for confirmation; POST
     with the nonce from that page performs the link.
+
+    The federation in the path only lets the web server choose which
+    discovery service the Shibboleth login starts at. It is not trusted
+    here: the account linked is the one behind the Shibboleth session.
     """
     saml_attrs = ShibbolethAttrMap.parse(request.environ)
     errors = _check_required_attrs(

@@ -231,11 +231,12 @@ class TestOIDCLogin(OIDCTestCase):
         self.assert200(response)
         self.assertTemplateUsed("choose_link.html")
         self.assertContext("email_known", False)
-        self.assertContext("link_url", "/login/link/?return-path=https://x/y")
+        link_url = "/login/link/aaf/?return-path=https://x/y"
+        self.assertContext("link_url", link_url)
         body = response.get_data(as_text=True)
         self.assertIn(fake_oidc.DISPLAYNAME, body)
         self.assertIn('name="create_new"', body)
-        self.assertIn('href="/login/link/?return-path=https://x/y"', body)
+        self.assertIn(f'href="{link_url}"', body)
         self.assertEqual([], self.external_ids())
         self.assertEqual(0, db.session.query(models.User).count())
         with self.client.session_transaction() as sess:
@@ -243,6 +244,26 @@ class TestOIDCLogin(OIDCTestCase):
             self.assertEqual(fake_oidc.SUB, pending["sub"])
             self.assertGreater(pending["exp"], time.time())
             self.assertGreaterEqual(len(pending["nonce"]), 16)
+
+    def test_choice_link_url_names_the_federation(self):
+        # The web server starts the Shibboleth login at the discovery
+        # service of the federation in the path.
+        self.oidc_claims["federation"] = "tuakiri"
+        self.set_oidc_session()
+        self.client.get("/oidc/continue/")
+        self.assertContext("link_url", "/login/link/tuakiri/")
+
+    def test_choice_link_url_without_federation(self):
+        del self.oidc_claims["federation"]
+        self.set_oidc_session()
+        self.client.get("/oidc/continue/")
+        self.assertContext("link_url", "/login/link/")
+
+    def test_choice_link_url_ignores_unsafe_federation(self):
+        self.oidc_claims["federation"] = "../oidc/logout"
+        self.set_oidc_session()
+        self.client.get("/oidc/continue/")
+        self.assertContext("link_url", "/login/link/")
 
     def test_continue_unknown_subject_known_email(self):
         self.make_db_user(state="created", email=fake_oidc.EMAIL)
@@ -577,6 +598,27 @@ class TestOIDCLink(OIDCTestCase):
         self.assertIn(f'value="{self.NONCE}"', body)
         self.assertIn('href="/oidc/logout/"', body)
         self.assertEqual(1, len(self.external_ids()))
+
+    def test_get_with_federation_in_path(self, mock_rpc):
+        self.saml_user()
+        self.set_pending()
+        response = self.client.get("/login/link/tuakiri/")
+        self.assert200(response)
+        self.assertTemplateUsed("link_confirm.html")
+        # The confirmation form posts back to the same path.
+        self.assertIn('action=""', response.get_data(as_text=True))
+
+    def test_confirm_with_federation_in_path(self, mock_rpc):
+        db_user, saml_id = self.saml_user()
+        self.set_pending()
+        response = self.client.post(
+            "/login/link/tuakiri/?return-path=https://x/y",
+            data={"confirm": "1", "nonce": self.NONCE},
+        )
+        self.assertRedirectsTo(
+            response, "/oidc/continue/", {"return-path": ["https://x/y"]}
+        )
+        self.assertEqual(2, len(db_user.external_ids))
 
     def test_no_pending(self, mock_rpc):
         self.saml_user()
